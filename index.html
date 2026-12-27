@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Для Сашки</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font-family:Georgia,serif}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#ui{position:fixed;left:0;right:0;bottom:0;height:40%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 24px env(safe-area-inset-bottom);text-align:center}
+#text{font-size:21px;line-height:1.45;min-height:3em;max-width:420px;text-shadow:0 0 14px #ff6fa8aa}
+button{margin-top:22px;border:0;border-radius:40px;padding:15px 30px;font:16px Georgia,serif;color:#fff;background:linear-gradient(135deg,#ff5c98,#a855f7);box-shadow:0 0 24px #ff5c9888;opacity:0;pointer-events:none;transition:opacity .8s}
+button.on{opacity:1;pointer-events:auto}
+#dark{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .9s}
+#dark.on{opacity:1;pointer-events:auto}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"><div id="text"></div><button id="btn">Моё настроение сегодня 🌸</button></div>
+<div id="dark"></div>
+<script>
+// ===== МОЖНО МЕНЯТЬ =====
+const HELLO = "Привет, Сашка! Нажми на кнопку ниже для твоего сегодняшнего настроения";
+const PHRASES = [
+ "Твои глаза настолько красивые, что я тону в них, как в океане",
+ "Твоя улыбка включает свет даже в самый серый день",
+ "Сашка, ты мой самый любимый человек",
+ "Рядом с тобой даже обычный вечер становится особенным",
+ "Ты красивее любого цветка, даже этого",
+ "Твой смех — мой любимый звук",
+ "С тобой мне спокойно, как дома",
+ "Если у тебя сегодня трудный день, помни: я рядом",
+ "Ты умеешь делать мир добрее, просто будучи собой",
+ "Я выбираю тебя. Сегодня, завтра и всегда",
+ "Даже когда ты сонная и лохматая, ты прекрасна",
+ "Мне повезло, что в этом огромном мире есть ты"
+];
+// ========================
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor('#000000'); tg.setBackgroundColor('#000000'); } catch(e){} }
+
+const c = document.getElementById('c'), x = c.getContext('2d');
+let W, H;
+function size(){ const d = Math.min(devicePixelRatio||1, 2); W = innerWidth; H = innerHeight; c.width = W*d; c.height = H*d; x.setTransform(d,0,0,d,0,0); }
+addEventListener('resize', size); size();
+
+// цветок из точек: слои лепестков
+const pts = [];
+const layers = [[5,1.00,.22,0],[5,.80,.48,.63],[5,.60,.78,.2],[4,.42,1.05,.9],[3,.27,1.32,.3]];
+layers.forEach(([n,len,lift,off],li)=>{
+  for(let p=0;p<n;p++){
+    const a0 = off + p*2*Math.PI/n;
+    const count = Math.round(120 + 380*len);
+    for(let i=0;i<count;i++){
+      const u = Math.sqrt(Math.random()), v = Math.random()*2-1;
+      const wid = Math.sin(Math.PI*Math.min(u*.82+.04,1)) * (1.9*Math.PI/n) * .62;
+      pts.push({a:a0+v*wid, u, v, len, lift, li, p:Math.random()*6.28});
+    }
+  }
+});
+for(let i=0;i<90;i++) pts.push({core:true, a:Math.random()*6.28, u:Math.sqrt(Math.random()), p:Math.random()*6.28});
+const dust = Array.from({length:70},()=>({x:Math.random(), y:Math.random(), s:Math.random()*1.6+.4, v:Math.random()*.00025+.00008}));
+
+let start = performance.now();
+const ease = t => t<=0?0:t>=1?1:t*t*(3-2*t);
+
+function draw(now){
+  const t = (now-start)/1000;
+  x.clearRect(0,0,W,H);
+  x.fillStyle = '#ffd98a';
+  dust.forEach(d=>{ d.y -= d.v; if(d.y<0) d.y=1; x.globalAlpha=.25+.25*Math.sin(t*2+d.x*30); x.fillRect(d.x*W,d.y*H,d.s,d.s); });
+
+  const grow = ease(t/1.6), open = ease((t-.9)/2.8);
+  const R = Math.min(W*.42, H*.23) * (.03 + .97*grow);
+  const cx = W/2, cy = H*.34, rot = t*.18, tilt = .95;
+  const out = [];
+  for(const q of pts){
+    let r, h, a = q.a + rot;
+    if(q.core){ r = q.u*.13; h = .34 + .08*Math.sin(q.p); }
+    else {
+      const lift = 1.5 + (q.lift-1.5)*open;           // закрытый бутон -> раскрытый
+      const bend = lift - (1-q.u)*.35*open + Math.pow(q.u,3)*.3*(1-open);
+      const l = q.u*q.len;
+      r = l*Math.cos(bend) + .04;
+      h = l*Math.sin(bend) + q.v*q.v*q.u*.13*q.len;
+      r += Math.sin(Math.PI*q.u*.9)*.3*q.len*(1-open);   // круглый бутон
+    }
+    const X = Math.cos(a)*r, Z = Math.sin(a)*r;
+    const Y = h*Math.cos(tilt) - Z*Math.sin(tilt);
+    const depth = Z*Math.cos(tilt) + h*Math.sin(tilt);
+    out.push([cx+X*R, cy-(Y-.18)*R, depth, q]);
+  }
+  out.sort((a,b)=>a[2]-b[2]);
+  for(const [px,py,,q] of out){
+    const tw = .82 + .18*Math.sin(t*2.5+q.p);
+    let col;
+    if(q.core) col = `hsl(45,100%,${55+20*tw}%)`;
+    else {
+      const edge = Math.max(Math.pow(q.u,4), Math.pow(Math.abs(q.v),5)*q.u);
+      col = `hsl(${335-q.li*3},${75-edge*25}%,${(24+q.u*30+edge*42+q.li*2)*tw}%)`;
+    }
+    x.globalAlpha = .93; x.fillStyle = col;
+    x.beginPath(); x.arc(px,py,Math.max(.7,R*.013),0,6.29); x.fill();
+  }
+  x.globalAlpha = 1;
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+// текст по буквам
+const textEl = document.getElementById('text'), btn = document.getElementById('btn'), dark = document.getElementById('dark');
+let timer;
+function type(str){
+  clearInterval(timer); textEl.textContent = '';
+  const ch = Array.from(str); let i = 0;
+  timer = setInterval(()=>{ textEl.textContent += ch[i++]; if(i>=ch.length){ clearInterval(timer); btn.classList.add('on'); } }, 55);
+}
+let bag = [], first = true;
+function nextPhrase(){
+  if(!bag.length) bag = [...PHRASES].sort(()=>Math.random()-.5);
+  return bag.pop();
+}
+let later = setTimeout(()=>type(HELLO), 3000);
+btn.onclick = ()=>{
+  try { tg.HapticFeedback.impactOccurred('soft'); } catch(e){}
+  btn.classList.remove('on'); dark.classList.add('on');
+  clearTimeout(later);
+  setTimeout(()=>{
+    textEl.textContent = ''; start = performance.now(); dark.classList.remove('on');
+    const s = first ? PHRASES[0] : nextPhrase();
+    if(first){ bag = PHRASES.slice(1).sort(()=>Math.random()-.5); first = false; }
+    later = setTimeout(()=>{ btn.textContent = 'Ещё раз 💗'; type(s); }, 3200);
+  }, 1100);
+};
+</script>
+</body>
+</html>
